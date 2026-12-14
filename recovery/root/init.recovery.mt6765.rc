@@ -1,0 +1,20 @@
+import /init.recovery.usb.rc
+
+on init
+    setprop sys.usb.configfs 1
+    setprop sys.usb.ffs.aio_compat 1
+    setprop sys.usb.controller "musb-hdrc"
+
+on fs
+    # Distinguish USB should connect or not, i.e. CDP vs SDP
+    write /sys/class/udc/musb-hdrc/device/cmode 2
+    # Ensure backlight is turned on
+    write /sys/class/leds/lcd-backlight/brightness 160
+
+on post-fs
+    # Ensure eMMC health diagnostic script is executable
+    chmod 0755 /system/bin/check_emmc
+
+    # Support eMMC boot region symlinks
+    symlink /dev/block/mmcblk0boot0 /dev/block/platform/bootdevice/by-name/preloader_a
+    symlink /dev/block/mmcblk0boot1 /dev/block/platform/bootdevice/by-name/preloader_b

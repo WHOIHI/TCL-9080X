@@ -1,0 +1,14 @@
+#
+# Recovery properties for TCL TAB 10s / Squirrel AI Y1 (odin / MT6765)
+#
+
+ro.adb.secure=0
+ro.secure=0
+ro.debuggable=1
+persist.sys.usb.config=mtp,adb
+sys.usb.configfs=1
+sys.usb.controller=musb-hdrc
+sys.usb.ffs.aio_compat=1
+ro.sf.lcd_density=320
+ro.hardware.egl=meow
+ro.boot.dynamic_partitions=true

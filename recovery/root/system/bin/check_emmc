@@ -1,0 +1,43 @@
+#!/system/bin/sh
+# eMMC Hardware Health Diagnostic Tool for TCL 9080G/9080X (MT6765)
+# Usage: run "check_emmc" in TWRP Terminal or "adb shell check_emmc"
+
+echo "=================================================="
+echo "  TCL 9080G / 9080X eMMC Health Diagnostic Tool"
+echo "=================================================="
+
+DEV=/sys/block/mmcblk0/device
+
+if [ ! -d "$DEV" ]; then
+    echo "[ERROR] /sys/block/mmcblk0/device not found!"
+    exit 1
+fi
+
+echo ""
+echo "[1] Basic eMMC Identification:"
+echo "  Name     : $(cat $DEV/name 2>/dev/null)"
+echo "  Manf ID  : $(cat $DEV/manfid 2>/dev/null)"
+echo "  OEM ID   : $(cat $DEV/oemid 2>/dev/null)"
+echo "  CID      : $(cat $DEV/cid 2>/dev/null)"
+echo "  Date     : $(cat $DEV/date 2>/dev/null)"
+echo "  Size(512): $(cat /sys/block/mmcblk0/size 2>/dev/null) sectors"
+
+echo ""
+echo "[2] eMMC Life Time & Pre-EOL Status (JEDEC EXT_CSD):"
+LT=$(cat $DEV/life_time 2>/dev/null)
+EOL=$(cat $DEV/pre_eol_info 2>/dev/null)
+echo "  life_time    : ${LT:-N/A}  (0x01=0-10%, 0x05=40-50%, 0x0a=90-100%, 0x0b=EXCEEDED!)"
+echo "  pre_eol_info : ${EOL:-N/A}  (0x01=Normal, 0x02=Warning 80%, 0x03=Urgent/Dying!)"
+
+echo ""
+echo "[3] Kernel MMC I/O Errors (dmesg):"
+dmesg | grep -iE "mmc0|mmcblk0|I/O error|timeout|crc|failed|corrupt" | tail -n 30
+
+echo ""
+echo "[4] Read Speed Test (64 MB from super @ 0x27800000):"
+dd if=/dev/block/platform/bootdevice/by-name/super of=/dev/null bs=1M count=64 2>&1
+
+echo ""
+echo "=================================================="
+echo "  Done! Save or photo the output above."
+echo "=================================================="
