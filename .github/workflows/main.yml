@@ -1,1 +1,95 @@
+name: Build TWRP 11 for TCL 9080G / 9080X (odin)
 
+on:
+  workflow_dispatch:
+    inputs:
+      twrp_branch:
+        description: 'TWRP minimal manifest branch'
+        required: true
+        default: 'twrp-11'
+      lunch_target:
+        description: 'Lunch build target'
+        required: true
+        default: 'twrp_odin-eng'
+
+jobs:
+  build:
+    name: Compile TWRP Recovery Image
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Free up runner disk space
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force || true
+          sudo apt-get clean
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
+            git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev \
+            lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev \
+            libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool \
+            squashfs-tools xsltproc zip zlib1g-dev python-is-python3 cpio git-lfs
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o /tmp/repo
+          sudo install -m 0755 /tmp/repo /usr/local/bin/repo
+
+      - name: Checkout device tree (this repo)
+        uses: actions/checkout@v4
+        with:
+          path: device_tree
+
+      - name: Sync TWRP minimal manifest (twrp-11)
+        run: |
+          mkdir -p ~/twrp && cd ~/twrp
+          git config --global user.name "TWRP Builder"
+          git config --global user.email "builder@users.noreply.github.com"
+          git config --global color.ui false
+          repo init --depth=1 -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git -b ${{ github.event.inputs.twrp_branch || 'twrp-11' }}
+          repo sync -c --no-clone-bundle --no-tags --optimized-fetch --prune -j$(nproc)
+
+      - name: Copy device tree into source tree
+        run: |
+          mkdir -p ~/twrp/device/tcl/odin
+          cp -r "${GITHUB_WORKSPACE}/device_tree/"* ~/twrp/device/tcl/odin/
+          chmod 0755 ~/twrp/device/tcl/odin/recovery/root/system/bin/check_emmc
+          rm -rf ~/twrp/device/tcl/odin/.github
+
+      - name: Build TWRP recoveryimage
+        run: |
+          cd ~/twrp
+          export ALLOW_MISSING_DEPENDENCIES=true
+          export LC_ALL=C
+          source build/envsetup.sh
+          lunch ${{ github.event.inputs.lunch_target || 'twrp_odin-eng' }}
+          mka -j$(nproc) recoveryimage
+
+      - name: Verify image size and package output
+        id: verify
+        run: |
+          IMG=~/twrp/out/target/product/odin/recovery.img
+          ls -lh "$IMG"
+          SIZE=$(stat -c%s "$IMG")
+          MAX=33554432
+          echo "Built recovery.img size: $SIZE bytes (partition limit: $MAX bytes)"
+          if [ "$SIZE" -gt "$MAX" ]; then
+            echo "::error::recovery.img ($SIZE bytes) exceeds 32 MB partition size ($MAX bytes)!"
+            exit 1
+          fi
+          mkdir -p "${GITHUB_WORKSPACE}/output"
+          OUT_NAME="TWRP-3.7-odin-9080G-9080X-$(date +%Y%m%d).img"
+          cp "$IMG" "${GITHUB_WORKSPACE}/output/${OUT_NAME}"
+          sha256sum "${GITHUB_WORKSPACE}/output/${OUT_NAME}" > "${GITHUB_WORKSPACE}/output/${OUT_NAME}.sha256"
+          echo "out_name=${OUT_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload TWRP recovery image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TWRP-odin-9080G-9080X
+          path: output/*
+          retention-days: 30
